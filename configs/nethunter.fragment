@@ -1,0 +1,72 @@
+# ==============================================================================
+# Kali NetHunter Kconfig fragment for Xiaomi Redmi Note 10S (rosemary / mt6785)
+# Target kernel: 4.14.186-perf (MIUI 14 V14.0.4.0.TKLRUXM, Android 13)
+#
+# Already enabled in stock /proc/config.gz (kept intact):
+#   CONFIG_USB_CONFIGFS_F_HID=y, CONFIG_USB_CONFIGFS_RNDIS=y,
+#   CONFIG_USB_RTL8152=y, CONFIG_CFG80211=y, CONFIG_HIDRAW=y,
+#   CONFIG_TUN=y, CONFIG_VETH=y, CONFIG_BRIDGE=y, CONFIG_BPF=y,
+#   CONFIG_BPF_SYSCALL=y, CONFIG_BPF_JIT=y, CONFIG_OVERLAY_FS=y,
+#   CONFIG_MODULES=y, CONFIG_MODULE_UNLOAD=y, CONFIG_MODVERSIONS=y,
+#   CONFIG_CGROUPS=y, CONFIG_UTS_NS=y, CONFIG_PID_NS=y, CONFIG_NET_NS=y
+# ==============================================================================
+
+# --- Mandatory identity & boot safety for MIUI 14 rosemary ---
+CONFIG_LOCALVERSION="-perf"
+CONFIG_LOCALVERSION_AUTO=n
+CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE=y
+
+# --- Containers / chroot / namespaces (missing in stock) ---
+CONFIG_SYSVIPC=y
+CONFIG_USER_NS=y
+CONFIG_IPC_NS=y
+
+# --- Wireless stack & monitor mode / injection prerequisites ---
+CONFIG_MAC80211=y
+CONFIG_MAC80211_RC_MINSTREL=y
+CONFIG_CFG80211_WEXT=y
+CONFIG_NL80211_TESTMODE=y
+CONFIG_RFKILL=y
+
+# --- USB HID / Serial / SDR peripherals ---
+CONFIG_USB_HIDDEV=y
+CONFIG_USB_SERIAL=y
+CONFIG_USB_SERIAL_GENERIC=y
+CONFIG_USB_SERIAL_CH341=y
+CONFIG_USB_SERIAL_CP210X=y
+CONFIG_USB_SERIAL_FTDI_SIO=y
+CONFIG_USB_SERIAL_PL2303=y
+CONFIG_MEDIA_USB_SUPPORT=y
+
+# --- Bluetooth HCI / RFCOMM / HIDP / BNEP ---
+CONFIG_BT=y
+CONFIG_BT_RFCOMM=y
+CONFIG_BT_RFCOMM_TTY=y
+CONFIG_BT_BNEP=y
+CONFIG_BT_BNEP_MC_FILTER=y
+CONFIG_BT_BNEP_PROTO_FILTER=y
+CONFIG_BT_HIDP=y
+CONFIG_BT_HCIBTUSB=y
+
+# --- External USB Wi-Fi adapter drivers (built as .ko modules) ---
+CONFIG_WLAN=y
+CONFIG_WLAN_VENDOR_REALTEK=y
+CONFIG_WLAN_VENDOR_ATHEROS=y
+CONFIG_WLAN_VENDOR_MEDIATEK=y
+CONFIG_WLAN_VENDOR_RALINK=y
+CONFIG_RTL8187=m
+CONFIG_RTL8192CU=m
+CONFIG_RTL8XXXU=m
+CONFIG_RTL8XXXU_UNTESTED=y
+CONFIG_ATH9K_HTC=m
+CONFIG_MT7601U=m
+CONFIG_RT2X00=m
+CONFIG_RT2800USB=m
+CONFIG_RT2800USB_RT33XX=y
+CONFIG_RT2800USB_RT35XX=y
+CONFIG_RT2800USB_RT53XX=y
+CONFIG_RT2800USB_RT55XX=y
+CONFIG_RT2800USB_UNKNOWN=y
+
+# --- Optional out-of-tree NetHunter driver (enabled if patch applied) ---
+CONFIG_88XXAU=m
