@@ -1,0 +1,128 @@
+name: Build NetHunter Kernel (rosemary 4.14.186-perf)
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_rtl88xxau:
+        description: "Include RTL8812AU/8821AU (5.6.4.2) driver patch"
+        required: false
+        default: "true"
+        type: string
+      enable_rtl8188eus:
+        description: "Include RTL8188EUS (rtl8xxxu) driver patch"
+        required: false
+        default: "true"
+        type: string
+      enable_rtw88:
+        description: "Include Realtek RTW88 driver patch (experimental)"
+        required: false
+        default: "false"
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    env:
+      ARCH: arm64
+      SUBARCH: arm64
+      DEFCONFIG: rosemary_defconfig
+      KERNEL_REPO: https://github.com/dlagia/android_kernel_xiaomi_rosemary.git
+      KERNEL_BRANCH: rosemary-13
+      CLANG_REPO: https://github.com/kdrag0n/proton-clang.git
+      AK3_REPO: https://github.com/vlxlxlv/AnyKernel3.git
+      AK3_BRANCH: mt6781
+      NH_PATCH_REPO: https://github.com/wumingzhinu/kali-nethunter-kernel-patches.git
+
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex git libelf-dev \
+            libncurses5-dev libssl-dev python3 rsync unzip zip zstd
+
+      - name: Clone kernel, toolchain, AnyKernel3, and NetHunter 4.14 patches
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
+          git clone --depth=1 "$CLANG_REPO" clang-proton
+          git clone --depth=1 -b "$AK3_BRANCH" "$AK3_REPO" AnyKernel3
+          git clone --depth=1 "$NH_PATCH_REPO" nh-patches
+          echo "KERNEL_SHA=$(git -C kernel rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Apply NetHunter 4.14 patches (MT6785-safe)
+        env:
+          ENABLE_RTL88XXAU: ${{ github.event.inputs.enable_rtl88xxau || 'true' }}
+          ENABLE_RTL8188EUS: ${{ github.event.inputs.enable_rtl8188eus || 'true' }}
+          ENABLE_RTW88: ${{ github.event.inputs.enable_rtw88 || 'false' }}
+        run: |
+          chmod +x scripts/apply_nh_patches.sh
+          bash scripts/apply_nh_patches.sh "$PWD/kernel" "$PWD/nh-patches"
+
+      - name: Merge NetHunter Kconfig fragment & assert mandatory flags
+        run: |
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/clang-proton/bin:$PATH"
+          cp "arch/arm64/configs/$DEFCONFIG" "arch/arm64/configs/${DEFCONFIG}.orig"
+          cat "$GITHUB_WORKSPACE/configs/nethunter.fragment" >> "arch/arm64/configs/$DEFCONFIG"
+          # Disable RTL88XXAU if patch did not create driver dir
+          if [ ! -d drivers/net/wireless/realtek/rtl88xxau ]; then
+            sed -i '/^CONFIG_88XXAU=/d' "arch/arm64/configs/$DEFCONFIG"
+          fi
+          make O=out ARCH=arm64 CC=clang "$DEFCONFIG"
+          echo "=== Mandatory identity / boot safety checks ==="
+          grep -qx 'CONFIG_LOCALVERSION="-perf"' out/.config
+          if grep -q '^CONFIG_LOCALVERSION_AUTO=y$' out/.config; then
+            echo "ERROR: CONFIG_LOCALVERSION_AUTO=y is enabled!"; exit 1
+          fi
+          grep -qx 'CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE=y' out/.config
+          echo "=== Key NetHunter config status ==="
+          grep -E '^CONFIG_(USB_CONFIGFS_F_HID|USB_CONFIGFS_RNDIS|MAC80211|CFG80211_WEXT|SYSVIPC|USER_NS|IPC_NS|BT_RFCOMM|BT_HIDP|BT_BNEP|USB_SERIAL|MEDIA_USB_SUPPORT|RTL8187|RTL8192CU|RTL8XXXU|ATH9K_HTC|MT7601U|RT2800USB|88XXAU)=' out/.config || true
+
+      - name: Build kernel Image.gz-dtb and modules
+        run: |
+          cd kernel
+          export PATH="$GITHUB_WORKSPACE/clang-proton/bin:$PATH"
+          make -j"$(nproc)" O=out \
+            ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error"
+          test -f out/arch/arm64/boot/Image.gz-dtb || {
+            echo "ERROR: Image.gz-dtb missing! Do NOT package plain Image.gz (bootloop risk on rosemary)."
+            exit 1
+          }
+          ls -lh out/arch/arm64/boot/Image.gz-dtb
+
+      - name: Package flashable AnyKernel3 zip + external .ko modules
+        run: |
+          rm -rf AnyKernel3/.git
+          cp kernel/out/arch/arm64/boot/Image.gz-dtb AnyKernel3/
+          mkdir -p AnyKernel3/modules/system/lib/modules
+          find kernel/out -name "*.ko" -exec cp {} AnyKernel3/modules/system/lib/modules/ \;
+          # Ensure dtb/dtbo expectations match rosemary_defconfig (appended DTB)
+          cd AnyKernel3
+          ZIP_NAME="NetHunter-rosemary-4.14.186-perf-${KERNEL_SHA}-$(date +%Y%m%d).zip"
+          zip -r9 "$GITHUB_WORKSPACE/$ZIP_NAME" . -x '*.git*'
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+          ls -lh "$GITHUB_WORKSPACE/$ZIP_NAME"
+
+      - name: Upload flashable zip & kernel config artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetHunter-rosemary-4.14.186-perf
+          path: |
+            ${{ env.ZIP_NAME }}
+            kernel/out/.config
+          retention-days: 30
